@@ -1,0 +1,7 @@
+# Environment variables with secrets
+.env
+.env.local
+
+# Azure deployment outputs
+*.json
+!deploy-redis.bicep

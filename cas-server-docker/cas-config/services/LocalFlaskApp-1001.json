@@ -1,0 +1,13 @@
+{
+  "@class": "org.apereo.cas.services.CasRegisteredService",
+  "serviceId": "^http://localhost:5000/.*",
+  "name": "Local Flask Demo App",
+  "id": 1001,
+  "description": "Flask demo app running locally for testing",
+  "evaluationOrder": 100,
+  "accessStrategy": {
+    "@class": "org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy",
+    "enabled": true,
+    "ssoEnabled": true
+  }
+}

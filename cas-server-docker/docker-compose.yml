@@ -1,0 +1,26 @@
+services:
+  cas:
+    build: .
+    container_name: cas-server
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./cas-config:/etc/cas/config:ro
+    environment:
+      - SERVER_SSL_ENABLED=false
+      - SERVER_PORT=8080
+      - JAVA_OPTS=-Xms512m -Xmx2048m
+      - SPRING_CONFIG_LOCATION=file:/etc/cas/config/
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/cas/login"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - cas-network
+
+networks:
+  cas-network:
+    driver: bridge

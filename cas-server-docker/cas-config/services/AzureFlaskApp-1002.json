@@ -1,0 +1,20 @@
+{
+  "@class": "org.apereo.cas.services.CasRegisteredService",
+  "serviceId": "^https?://cas-demo-app\\.yellowforest-808920d5\\.eastus\\.azurecontainerapps\\.io/.*",
+  "name": "Azure Flask Demo App (Container App)",
+  "id": 1002,
+  "description": "Flask demo app deployed on Azure Container App with Proxy Authentication over HTTP",
+  "evaluationOrder": 100,
+  "accessStrategy": {
+    "@class": "org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy",
+    "enabled": true,
+    "ssoEnabled": true
+  },
+  "proxyPolicy": {
+    "@class": "org.apereo.cas.services.RegexMatchingRegisteredServiceProxyPolicy",
+    "pattern": "^https?://.*"
+  },
+  "attributeReleasePolicy": {
+    "@class": "org.apereo.cas.services.ReturnAllAttributeReleasePolicy"
+  }
+}

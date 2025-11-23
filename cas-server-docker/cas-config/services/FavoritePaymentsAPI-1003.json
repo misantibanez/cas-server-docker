@@ -1,0 +1,16 @@
+{
+  "@class": "org.apereo.cas.services.CasRegisteredService",
+  "serviceId": "^https://apim-sigfjriidvekq\\.azure-api\\.net/.*",
+  "name": "Favorite Payments API",
+  "id": 1003,
+  "description": "API para gestionar pagos favoritos - Autenticación CAS via APIM",
+  "evaluationOrder": 1003,
+  "attributeReleasePolicy": {
+    "@class": "org.apereo.cas.services.ReturnAllAttributeReleasePolicy"
+  },
+  "accessStrategy": {
+    "@class": "org.apereo.cas.services.DefaultRegisteredServiceAccessStrategy",
+    "enabled": true,
+    "ssoEnabled": true
+  }
+}

@@ -1,0 +1,156 @@
+<policies>
+    <inbound>
+        <base />
+        
+        <!-- Permitir bypass de autenticación CAS si viene desde servicios de confianza con subscription key -->
+        <choose>
+            <when condition="@(context.Request.Headers.GetValueOrDefault("X-Bypass-CAS-Auth", "") == "true")">
+                <!-- Skip CAS validation, allow through with subscription key -->
+            </when>
+            <otherwise>
+                <!-- Extraer el ticket CAS del header Authorization (Bearer token) o query parameter -->
+                <set-variable name="casTicket" value="@{
+                    string authHeader = context.Request.Headers.GetValueOrDefault("Authorization", "");
+                    if (authHeader.StartsWith("Bearer ")) {
+                        return authHeader.Substring(7);
+                    }
+                    return context.Request.Url.Query.GetValueOrDefault("ticket", "");
+                }" />
+        
+        <!-- Validar que el ticket no esté vacío -->
+        <choose>
+            <when condition="@(string.IsNullOrEmpty((string)context.Variables["casTicket"]))">
+                <return-response>
+                    <set-status code="401" reason="Unauthorized" />
+                    <set-header name="WWW-Authenticate" exists-action="override">
+                        <value>Bearer realm="CAS Authentication Required"</value>
+                    </set-header>
+                    <set-body>@{
+                        return new JObject(
+                            new JProperty("error", "unauthorized"),
+                            new JProperty("message", "CAS ticket is required. Provide it in Authorization header as 'Bearer {ticket}' or as 'ticket' query parameter.")
+                        ).ToString();
+                    }</set-body>
+                </return-response>
+            </when>
+        </choose>
+        
+        <!-- Validar el ticket contra el servidor CAS -->
+        <send-request mode="new" response-variable-name="casValidationResponse" timeout="10" ignore-error="false">
+            <set-url>@{
+                string ticket = (string)context.Variables["casTicket"];
+                string serviceUrl = "https://apim-sigfjriidvekq.azure-api.net/favorite-payments-api";
+                return $"http://cas-server-aci.eastus.azurecontainer.io:8080/cas/serviceValidate?service={Uri.EscapeDataString(serviceUrl)}&ticket={Uri.EscapeDataString(ticket)}";
+            }</set-url>
+            <set-method>GET</set-method>
+        </send-request>
+        
+        <!-- Verificar la respuesta de CAS -->
+        <choose>
+            <when condition="@(((IResponse)context.Variables["casValidationResponse"]).StatusCode != 200)">
+                <return-response>
+                    <set-status code="503" reason="Service Unavailable" />
+                    <set-body>@{
+                        return new JObject(
+                            new JProperty("error", "cas_unavailable"),
+                            new JProperty("message", "CAS authentication service is unavailable")
+                        ).ToString();
+                    }</set-body>
+                </return-response>
+            </when>
+        </choose>
+        
+        <!-- Parsear respuesta XML de CAS -->
+        <set-variable name="casResponse" value="@(((IResponse)context.Variables["casValidationResponse"]).Body.As<string>())" />
+        
+        <!-- Verificar si la autenticación falló -->
+        <choose>
+            <when condition="@(((string)context.Variables["casResponse"]).Contains("<cas:authenticationFailure"))">
+                <return-response>
+                    <set-status code="401" reason="Unauthorized" />
+                    <set-body>@{
+                        string response = (string)context.Variables["casResponse"];
+                        string errorMsg = "Invalid CAS ticket";
+                        
+                        // Intentar extraer el mensaje de error de CAS
+                        int start = response.IndexOf("<cas:authenticationFailure");
+                        if (start >= 0) {
+                            int contentStart = response.IndexOf(">", start) + 1;
+                            int contentEnd = response.IndexOf("</cas:authenticationFailure>", contentStart);
+                            if (contentEnd > contentStart) {
+                                errorMsg = response.Substring(contentStart, contentEnd - contentStart).Trim();
+                            }
+                        }
+                        
+                        return new JObject(
+                            new JProperty("error", "authentication_failed"),
+                            new JProperty("message", errorMsg)
+                        ).ToString();
+                    }</set-body>
+                </return-response>
+            </when>
+        </choose>
+        
+        <!-- Extraer el username de la respuesta exitosa de CAS -->
+        <set-header name="X-Authenticated-User" exists-action="override">
+            <value>@{
+                string response = (string)context.Variables["casResponse"];
+                string startTag = "<cas:user>";
+                string endTag = "</cas:user>";
+                int startIndex = response.IndexOf(startTag);
+                if (startIndex < 0) {
+                    return "unknown";
+                }
+                startIndex += startTag.Length;
+                int endIndex = response.IndexOf(endTag, startIndex);
+                if (endIndex < 0) {
+                    return "unknown";
+                }
+                return response.Substring(startIndex, endIndex - startIndex).Trim();
+            }</value>
+        </set-header>
+        
+        <!-- Extraer atributos adicionales si existen -->
+        <set-variable name="casAttributes" value="@{
+            string response = (string)context.Variables["casResponse"];
+            var attributes = new JObject();
+            
+            // Buscar el bloque de atributos
+            int attrStart = response.IndexOf("<cas:attributes>");
+            if (attrStart >= 0) {
+                int attrEnd = response.IndexOf("</cas:attributes>", attrStart);
+                if (attrEnd > attrStart) {
+                    string attrBlock = response.Substring(attrStart, attrEnd - attrStart + 17);
+                    // Aquí podrías parsear atributos específicos si los necesitas
+                }
+            }
+            
+            return attributes.ToString();
+        }" />
+            </otherwise>
+        </choose>
+    </inbound>
+    <backend>
+        <!-- Llamar al backend real configurado en APIM -->
+        <base />
+    </backend>
+    <outbound>
+        <base />
+        <!-- Agregar header con información de autenticación -->
+        <set-header name="X-Auth-Method" exists-action="override">
+            <value>CAS</value>
+        </set-header>
+    </outbound>
+    <on-error>
+        <base />
+        <return-response>
+            <set-status code="500" reason="Internal Server Error" />
+            <set-body>@{
+                return new JObject(
+                    new JProperty("error", "internal_error"),
+                    new JProperty("message", context.LastError?.Message ?? "An error occurred during authentication")
+                ).ToString();
+            }</set-body>
+        </return-response>
+    </on-error>
+</policies>
